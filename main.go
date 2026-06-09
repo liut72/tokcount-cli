@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -14,10 +15,16 @@ import (
 )
 
 type fileCount struct {
-	Path   string
-	Tokens int
-	Lines  int
-	Bytes  int64
+	Path   string `json:"path"`
+	Tokens int    `json:"tokens"`
+	Lines  int    `json:"lines"`
+	Bytes  int64  `json:"bytes"`
+}
+
+type report struct {
+	Files       []fileCount `json:"files"`
+	TotalTokens int         `json:"total_tokens"`
+	TotalFiles  int         `json:"total_files"`
 }
 
 func main() {
@@ -25,12 +32,13 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	flagSet := flag.NewFlagSet("tokcount", flag.ContinueOnError)
-	flagSet.SetOutput(stderr)
-	if err := flagSet.Parse(reorderFlags(args)); err != nil {
+	fs := flag.NewFlagSet("tokcount", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", false, "emit JSON report")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
 		return 2
 	}
-	paths := flagSet.Args()
+	paths := fs.Args()
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}
@@ -47,6 +55,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	total := 0
 	for _, f := range files {
 		total += f.Tokens
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(report{Files: files, TotalTokens: total, TotalFiles: len(files)}); err != nil {
+			fmt.Fprintln(stderr, "tokcount:", err)
+			return 1
+		}
+		return 0
+	}
+	for _, f := range files {
 		fmt.Fprintf(stdout, "%8d  %s\n", f.Tokens, f.Path)
 	}
 	fmt.Fprintf(stdout, "%8d  total (%d files)\n", total, len(files))
